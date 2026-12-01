@@ -172,4 +172,11 @@ Branch: **`implementazione-postgres`** (da `master` a `c3a487b`).
 ### Stato
 
 - `gradle build` con driver PostgreSQL: **OK**.
-- Test end-to-end su PostgreSQL: **da eseguire** (richiede PostgreSQL + Consul + Kafka + servizi).
+- Test end-to-end su PostgreSQL: **OK** (rest, kafka e cancellazione recensioni tutti positivi).
+
+### Verifiche eseguite (01/12/2026)
+
+- `./run-test-minimale.sh rest` e `kafka`: **OK**, stessi conteggi (5/6/5 → 5/6/5 → 6/8/7 → 7/5/8).
+- `./run-test-cancellazione-recensioni.sh rest` e `kafka`: **OK**, stessi conteggi.
+- I servizi si collegano a PostgreSQL (`org.postgresql.jdbc.PgConnection` nei log).
+- Nota: Consul va avviato **nativamente in WSL** (`consul agent -dev`), non in Docker, altrimenti l'health check fallisce e il gateway non istrada i servizi.
