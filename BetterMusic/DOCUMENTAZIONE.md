@@ -134,3 +134,42 @@ Commit: da `4d394b3` a `48598fa` (merge della PR #4 `implementazione-delete-rece
   - in Kafka le repliche diventano persistenti, quindi il reset di Kafka e dei DB va fatto in modo coerente;
   - conviene tornare a un `group-id` fisso;
   - il problema della doppia scrittura diventa concreto.
+
+---
+
+## Sessione del 01/12/2026: passaggio a PostgreSQL (estensione facoltativa)
+
+Branch: **`implementazione-postgres`** (da `master` a `c3a487b`).
+
+### Scelte progettuali (dal piano `~/.commandcode/plans/postgresql-bettermusic.md`)
+
+- **Un solo server PostgreSQL con 4 database** (`album`, `recensioni`, `connessioni`, `recensioniseguite`): più leggero, e rispetta "un database per servizio".
+- **Datasource parametrico via env** (`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`) per passare da `localhost` a `postgres` in Docker senza modificare i file.
+- **`spring.jpa.hibernate.ddl-auto: create-drop`** per la fase locale (riproduce il DB pulito a ogni avvio e rende i test ripetibili). In Docker/multi-istanza si passerà a `update` + reset esplicito.
+- **`group-id` fisso** per i consumer (`recensioni`, `recensioni-seguite`): con il DB condiviso, Kafka distribuisce le partizioni tra le istanze ed evita le doppie scritture. La modifica `random.uuid` (B2) è corretta per HSQLDB per-istanza, **non** per PostgreSQL condiviso.
+
+### Modifiche
+
+| # | Cosa / Dove | Scelta e motivazione |
+| --- | --- | --- |
+| P1 | `album,recensioni,connessioni,recensioni-seguite/build.gradle` | `org.hsqldb:hsqldb` → `org.postgresql:postgresql` |
+| P2 | i 4 `application.yml` | aggiunti `spring.datasource.url/username/password` (con default via env) e `spring.jpa.hibernate.ddl-auto=create-drop` |
+| P3 | `recensioni{, -seguite}/application.yml` | `group-id` fisso (da `random.uuid` a nome applicazione) per il DB condiviso |
+| P4 | `docker-compose.postgres.yml` + `postgres-init/01-init.sql` | PostgreSQL locale (porta 5432) + creazione dei 4 database |
+| P5 | `start-postgres.sh` / `stop-postgres.sh` | avvio/arresto del DB per sviluppo e test |
+
+### Come eseguire (locale)
+
+```bash
+./start-postgres.sh
+./start-consul.sh          # oppure Consul nativo: consul agent -dev
+./run-test-minimale.sh rest
+./run-test-minimale.sh kafka
+./run-test-cancellazione-recensioni.sh rest
+./run-test-cancellazione-recensioni.sh kafka
+```
+
+### Stato
+
+- `gradle build` con driver PostgreSQL: **OK**.
+- Test end-to-end su PostgreSQL: **da eseguire** (richiede PostgreSQL + Consul + Kafka + servizi).
