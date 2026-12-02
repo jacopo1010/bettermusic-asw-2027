@@ -1,4 +1,4 @@
-name: bettermusic
+name: bettermusic-kafka
 
 services:
   kafka:

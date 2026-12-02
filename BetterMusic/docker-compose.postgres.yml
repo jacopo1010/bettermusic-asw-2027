@@ -1,0 +1,17 @@
+name: bettermusic-postgres
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: bettermusic-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: bettermusic
+      POSTGRES_PASSWORD: bettermusic
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+
+volumes:
+  postgres_data:

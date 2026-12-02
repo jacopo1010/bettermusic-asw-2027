@@ -92,6 +92,8 @@ Per eseguire questo progetto:
 
 * per avviare *Consul*, eseguire lo script `start-consul.sh` 
 
+* per avviare *PostgreSQL* (un database per servizio), eseguire lo script `start-postgres.sh`
+
 * per avviare l'applicazione *BetterMusic* (che richiede *Consul*), eseguire lo script `start-bettermusic.sh` 
 
 * per inizializzare le basi di dati con dei dati di esempio, 
@@ -135,6 +137,7 @@ Inoltre:
 
 Alla fine, l'applicazione può essere arrestata usando lo script `stop-bettermusic.sh`. 
 *Consul* può essere arrestato usando lo script `stop-consul.sh`. 
+*PostgreSQL* può essere arrestato usando lo script `stop-postgres.sh`.
 
 
 ## Test minimale 
