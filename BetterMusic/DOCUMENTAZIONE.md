@@ -184,3 +184,5 @@ Branch: **`implementazione-postgres`** (da `master` a `c3a487b`).
 ### Revisione (02/12/2026): da un server unico a 4 container
 
 Branch `implementazione-postgres-separati`: si passa a **4 container PostgreSQL separati** (uno per servizio), così nel Compose finale ci sarà un container per microservizio e un container per il proprio database. Cambiano solo `docker-compose.postgres.yml`, le porte dei datasource (5432–5435) e lo script `start-postgres.sh`. Rimosso `postgres-init/01-init.sql`.
+
+- `run-test-postgres.sh`: verifica la topologia a 4 container e i conteggi delle tabelle principali (da eseguire a servizi attivi).
