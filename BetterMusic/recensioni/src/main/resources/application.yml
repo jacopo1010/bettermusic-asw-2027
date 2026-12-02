@@ -30,7 +30,7 @@ spring:
         spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
         spring.json.trusted.packages: asw.bettermusic.*
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/recensioni}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/recensioni}
     username: ${SPRING_DATASOURCE_USERNAME:bettermusic}
     password: ${SPRING_DATASOURCE_PASSWORD:bettermusic}
   jpa:

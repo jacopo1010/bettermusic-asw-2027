@@ -1,17 +1,52 @@
 name: bettermusic-postgres
 
 services:
-  postgres:
+  postgres-album:
     image: postgres:17
-    container_name: bettermusic-postgres
     ports:
       - "5432:5432"
     environment:
+      POSTGRES_DB: album
       POSTGRES_USER: bettermusic
       POSTGRES_PASSWORD: bettermusic
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+      - postgres_album_data:/var/lib/postgresql/data
+
+  postgres-recensioni:
+    image: postgres:17
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: recensioni
+      POSTGRES_USER: bettermusic
+      POSTGRES_PASSWORD: bettermusic
+    volumes:
+      - postgres_recensioni_data:/var/lib/postgresql/data
+
+  postgres-connessioni:
+    image: postgres:17
+    ports:
+      - "5434:5432"
+    environment:
+      POSTGRES_DB: connessioni
+      POSTGRES_USER: bettermusic
+      POSTGRES_PASSWORD: bettermusic
+    volumes:
+      - postgres_connessioni_data:/var/lib/postgresql/data
+
+  postgres-recensioniseguite:
+    image: postgres:17
+    ports:
+      - "5435:5432"
+    environment:
+      POSTGRES_DB: recensioniseguite
+      POSTGRES_USER: bettermusic
+      POSTGRES_PASSWORD: bettermusic
+    volumes:
+      - postgres_recensioniseguite_data:/var/lib/postgresql/data
 
 volumes:
-  postgres_data:
+  postgres_album_data:
+  postgres_recensioni_data:
+  postgres_connessioni_data:
+  postgres_recensioniseguite_data:

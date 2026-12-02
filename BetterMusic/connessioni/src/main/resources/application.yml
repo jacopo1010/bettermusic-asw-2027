@@ -22,7 +22,7 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/connessioni}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5434/connessioni}
     username: ${SPRING_DATASOURCE_USERNAME:bettermusic}
     password: ${SPRING_DATASOURCE_PASSWORD:bettermusic}
   jpa:
