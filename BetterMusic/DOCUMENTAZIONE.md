@@ -143,7 +143,7 @@ Branch: **`implementazione-postgres`** (da `master` a `c3a487b`).
 
 ### Scelte progettuali (dal piano `~/.commandcode/plans/postgresql-bettermusic.md`)
 
-- **Un solo server PostgreSQL con 4 database** (`album`, `recensioni`, `connessioni`, `recensioniseguite`): più leggero, e rispetta "un database per servizio".
+- **Un container PostgreSQL per servizio** (`postgres-album` → 5432, `postgres-recensioni` → 5433, `postgres-connessioni` → 5434, `postgres-recensioniseguite` → 5435): un database per microservizio, allineato alla containerizzazione finale.
 - **Datasource parametrico via env** (`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`) per passare da `localhost` a `postgres` in Docker senza modificare i file.
 - **`spring.jpa.hibernate.ddl-auto: create-drop`** per la fase locale (riproduce il DB pulito a ogni avvio e rende i test ripetibili). In Docker/multi-istanza si passerà a `update` + reset esplicito.
 - **`group-id` fisso** per i consumer (`recensioni`, `recensioni-seguite`): con il DB condiviso, Kafka distribuisce le partizioni tra le istanze ed evita le doppie scritture. La modifica `random.uuid` (B2) è corretta per HSQLDB per-istanza, **non** per PostgreSQL condiviso.
@@ -155,7 +155,7 @@ Branch: **`implementazione-postgres`** (da `master` a `c3a487b`).
 | P1 | `album,recensioni,connessioni,recensioni-seguite/build.gradle` | `org.hsqldb:hsqldb` → `org.postgresql:postgresql` |
 | P2 | i 4 `application.yml` | aggiunti `spring.datasource.url/username/password` (con default via env) e `spring.jpa.hibernate.ddl-auto=create-drop` |
 | P3 | `recensioni{, -seguite}/application.yml` | `group-id` fisso (da `random.uuid` a nome applicazione) per il DB condiviso |
-| P4 | `docker-compose.postgres.yml` + `postgres-init/01-init.sql` | PostgreSQL locale (porta 5432) + creazione dei 4 database |
+| P4 | `docker-compose.postgres.yml` | 4 container PostgreSQL (uno per servizio, porte 5432–5435), ognuno con il proprio database |
 | P5 | `start-postgres.sh` / `stop-postgres.sh` | avvio/arresto del DB per sviluppo e test |
 
 ### Come eseguire (locale)
@@ -180,3 +180,7 @@ Branch: **`implementazione-postgres`** (da `master` a `c3a487b`).
 - `./run-test-cancellazione-recensioni.sh rest` e `kafka`: **OK**, stessi conteggi.
 - I servizi si collegano a PostgreSQL (`org.postgresql.jdbc.PgConnection` nei log).
 - Nota: Consul va avviato **nativamente in WSL** (`consul agent -dev`), non in Docker, altrimenti l'health check fallisce e il gateway non istrada i servizi.
+
+### Revisione (02/12/2026): da un server unico a 4 container
+
+Branch `implementazione-postgres-separati`: si passa a **4 container PostgreSQL separati** (uno per servizio), così nel Compose finale ci sarà un container per microservizio e un container per il proprio database. Cambiano solo `docker-compose.postgres.yml`, le porte dei datasource (5432–5435) e lo script `start-postgres.sh`. Rimosso `postgres-init/01-init.sql`.
