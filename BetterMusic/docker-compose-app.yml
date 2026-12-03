@@ -1,0 +1,263 @@
+# Compose per eseguire l'intera applicazione BetterMusic in container Docker.
+# Nome di progetto diverso da "bettermusic" (usato da docker-compose.yml per il solo Consul),
+# così i container, la rete e i volumi dei due compose non si mescolano.
+name: bettermusic-docker
+
+# Configurazione comune ai 5 servizi Spring (ancore YAML, per non ripeterla 5 volte).
+# Si passa solo da variabili d'ambiente: gli application.yml restano quelli per l'host,
+# perché in Spring Boot le variabili d'ambiente hanno la precedenza sull'application.yml.
+x-spring-env: &spring-env
+  # Consul è raggiungibile col nome del servizio compose (DNS interno di Docker), non con localhost
+  SPRING_CLOUD_CONSUL_HOST: consul
+  # Ogni servizio ha il proprio container (e il proprio IP), quindi tutti possono usare la 8080
+  # invece della porta casuale (0) usata sull'host
+  SERVER_PORT: 8080
+  # Kafka è raggiungibile col nome del servizio compose
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  # Il servizio si registra su Consul con il suo IP invece che con l'hostname del container
+  # (che è l'id del container): Consul e il gateway raggiungono l'IP direttamente, senza
+  # dipendere dalla risoluzione DNS dell'id, e le due repliche hanno IP distinti
+  SPRING_CLOUD_CONSUL_DISCOVERY_PREFERIPADDRESS: "true"
+
+# Configurazione comune ai 4 servizi con database (si aggiunge a quella sopra).
+x-db-env: &db-env
+  # Stesse credenziali dei container Postgres (e dei default degli application.yml)
+  SPRING_DATASOURCE_USERNAME: bettermusic
+  SPRING_DATASOURCE_PASSWORD: bettermusic
+  # "update" al posto di "create-drop" (che resta negli application.yml per l'host):
+  # - con create-drop ogni istanza, avviandosi, cancella e ricrea le tabelle, e
+  #   fermandosi le cancella: con 2 repliche di recensioni-seguite sullo stesso DB
+  #   una istanza distruggerebbe i dati dell'altra;
+  # - con update Hibernate crea solo ciò che manca e non cancella nulla.
+  # Il DB pulito si ottiene invece con "down -v", che azzera i volumi.
+  SPRING_JPA_HIBERNATE_DDL_AUTO: update
+
+# Un servizio parte solo quando Consul e Kafka sono sani e i topic sono stati creati
+# (i servizi con database aggiungono anche il proprio Postgres)
+x-depends-on: &depends-on
+  consul:
+    condition: service_healthy
+  kafka:
+    condition: service_healthy
+  kafka-init:
+    condition: service_completed_successfully
+
+services:
+
+  # ---------------------------------------------------------------- Consul
+  consul:
+    # Stessa immagine e versione del docker-compose.yml esistente
+    # (il comando predefinito dell'immagine è "agent -dev -client 0.0.0.0")
+    image: docker.io/hashicorp/consul:2.1.0
+    ports:
+      # Pubblicata solo per vedere l'interfaccia web su http://localhost:8500
+      - "8500:8500"
+    healthcheck:
+      # "consul members" risponde solo se l'agente è attivo
+      test: ["CMD", "consul", "members"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---------------------------------------------------------------- Kafka
+  kafka:
+    # Stessa immagine e configurazione di kafka/docker/docker-compose.yml
+    image: docker.io/bitnamilegacy/kafka:4.0.0-debian-12-r10
+    # Nessuna porta pubblicata: Kafka serve solo ai servizi, che sono nella stessa rete Docker.
+    # Nessun volume con nome: con "down -v" Kafka riparte vuoto, come fa start-bettermusic.sh
+    # (i DB ripartono vuoti e gli id da 1, eventi vecchi creerebbero conflitti)
+    environment:
+      # KRaft (senza ZooKeeper): un solo nodo che fa da controller e da broker
+      - KAFKA_CFG_NODE_ID=0
+      - KAFKA_CFG_PROCESS_ROLES=controller,broker
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@kafka:9093
+      # Listener
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
+      # UNICA DIFFERENZA rispetto alla versione per l'host: l'indirizzo comunicato ai client
+      # è kafka:9092, perché i client sono container e per loro localhost sarebbe sé stessi
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_CFG_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+      # Creazione automatica dei topic con 4 partizioni (come sull'host)
+      - KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE=true
+      - KAFKA_CFG_NUM_PARTITIONS=4
+    healthcheck:
+      # Kafka è sano quando risponde a una richiesta di elenco dei topic
+      test: ["CMD", "kafka-topics.sh", "--bootstrap-server", "localhost:9092", "--list"]
+      start_period: 20s
+      interval: 10s
+      timeout: 20s
+      retries: 10
+
+  # Container "usa e getta": crea i topic dell'applicazione e termina.
+  # Sull'host i topic vengono creati automaticamente al primo uso (4 partizioni);
+  # qui li creiamo esplicitamente prima dell'avvio dei servizi, con lo stesso numero di
+  # partizioni, così i consumer li trovano già pronti. --if-not-exists rende il comando ripetibile.
+  # (start-kafka.sh crea product-/order-service-event-channel, che BetterMusic non usa)
+  kafka-init:
+    image: docker.io/bitnamilegacy/kafka:4.0.0-debian-12-r10
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        for topic in album-event-channel recensioni-event-channel connessioni-event-channel; do
+          kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic $${topic} --partitions 4 --replication-factor 1 || exit 1
+        done
+        kafka-topics.sh --bootstrap-server kafka:9092 --describe
+    # Non va riavviato quando termina
+    restart: "no"
+
+  # ---------------------------------------------------------------- PostgreSQL
+  # Un database per servizio (database per service), copiati da docker-compose.postgres.yml.
+  # Differenze: nessuna porta pubblicata (i servizi li raggiungono nella rete Docker col
+  # nome del servizio compose, sempre sulla 5432), healthcheck, volumi con nome.
+
+  postgres-album:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: album
+      POSTGRES_USER: bettermusic
+      POSTGRES_PASSWORD: bettermusic
+    volumes:
+      # Volume con nome: i dati sopravvivono a "down", vengono azzerati da "down -v"
+      - postgres_album_data:/var/lib/postgresql/data
+    healthcheck:
+      # pg_isready (incluso nell'immagine postgres) controlla che il server accetti connessioni
+      test: ["CMD", "pg_isready", "-U", "bettermusic", "-d", "album"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-recensioni:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: recensioni
+      POSTGRES_USER: bettermusic
+      POSTGRES_PASSWORD: bettermusic
+    volumes:
+      - postgres_recensioni_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bettermusic", "-d", "recensioni"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-connessioni:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: connessioni
+      POSTGRES_USER: bettermusic
+      POSTGRES_PASSWORD: bettermusic
+    volumes:
+      - postgres_connessioni_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bettermusic", "-d", "connessioni"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Unico database condiviso dalle 2 istanze di recensioni-seguite
+  postgres-recensioniseguite:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: recensioniseguite
+      POSTGRES_USER: bettermusic
+      POSTGRES_PASSWORD: bettermusic
+    volumes:
+      - postgres_recensioniseguite_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bettermusic", "-d", "recensioniseguite"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---------------------------------------------------------------- servizi applicativi
+  # Ogni servizio: immagine costruita dal Dockerfile nella sua cartella (build) e
+  # etichettata con il nome da usare su Docker Hub (image).
+  # Nessuna porta pubblicata: si accede ai servizi solo tramite l'api-gateway.
+
+  album:
+    build: ./album
+    image: TUO_USERNAME_DOCKERHUB/bettermusic-album:2026-12
+    environment:
+      <<: [*spring-env, *db-env]
+      # Il proprio database, raggiunto col nome del container Postgres (non localhost)
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-album:5432/album
+    depends_on:
+      <<: *depends-on
+      postgres-album:
+        condition: service_healthy
+
+  recensioni:
+    build: ./recensioni
+    image: TUO_USERNAME_DOCKERHUB/bettermusic-recensioni:2026-12
+    environment:
+      <<: [*spring-env, *db-env]
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-recensioni:5432/recensioni
+      # Scelta REST/Kafka letta dal terminale (default REST), come in run-test-minimale.sh.
+      # Il valore è il nome del bean @Service("RecensioniServiceRestBasedImpl" / "...KafkaBasedImpl")
+      ASW_RECENSIONISERVICE_IMPLEMENTATION: ${ASW_RECENSIONISERVICE_IMPLEMENTATION:-RecensioniServiceRestBasedImpl}
+    depends_on:
+      <<: *depends-on
+      postgres-recensioni:
+        condition: service_healthy
+
+  connessioni:
+    build: ./connessioni
+    image: TUO_USERNAME_DOCKERHUB/bettermusic-connessioni:2026-12
+    environment:
+      <<: [*spring-env, *db-env]
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-connessioni:5432/connessioni
+    depends_on:
+      <<: *depends-on
+      postgres-connessioni:
+        condition: service_healthy
+
+  recensioni-seguite:
+    build: ./recensioni-seguite
+    image: TUO_USERNAME_DOCKERHUB/bettermusic-recensioni-seguite:2026-12
+    environment:
+      <<: [*spring-env, *db-env]
+      # Entrambe le istanze usano lo stesso database: le repliche locali (album, recensioni,
+      # connessioni) sono condivise, e il group-id Kafka fisso dell'application.yml fa sì che
+      # ogni evento sia elaborato da una sola istanza (le partizioni sono divise tra le due)
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-recensioniseguite:5432/recensioniseguite
+      # Scelta REST/Kafka letta dal terminale (default REST), come in run-test-minimale.sh.
+      # Il valore è il nome del bean @Service("RecensioniSeguiteServiceRestBasedImpl" / "...KafkaBasedImpl")
+      ASW_RECENSIONISEGUITESERVICE_IMPLEMENTATION: ${ASW_RECENSIONISEGUITESERVICE_IMPLEMENTATION:-RecensioniSeguiteServiceRestBasedImpl}
+    # Due istanze dello stesso servizio. Niente container_name (deve essere unico) e niente
+    # porte pubblicate (due container non possono pubblicare la stessa porta dell'host):
+    # le istanze si registrano su Consul e il gateway bilancia il carico tra loro (lb://)
+    deploy:
+      replicas: 2
+    # Le 2 istanze partono insieme sullo stesso DB vuoto: con ddl-auto=update entrambe provano
+    # a creare le stesse tabelle nello stesso momento, e una delle due può fallire
+    # (es. "relation already exists") e terminare. Con on-failure Docker la riavvia:
+    # al secondo tentativo le tabelle esistono già e l'avvio riesce.
+    # (Non si riavvia invece se viene fermata con "docker compose stop/down".)
+    restart: on-failure
+    depends_on:
+      <<: *depends-on
+      postgres-recensioniseguite:
+        condition: service_healthy
+
+  apigateway:
+    build: ./api-gateway
+    image: asw10/bettermusic-api-gateway:2026-12
+    environment:
+      <<: *spring-env
+    # Unico servizio applicativo raggiungibile dall'host: http://localhost:8080
+    ports:
+      - "8080:8080"
+    # Il gateway non ha database: dipende solo da Consul e Kafka
+    depends_on: *depends-on
+
+# Volumi con nome dei database: "docker compose ... down -v" li cancella (DB vuoti al riavvio)
+volumes:
+  postgres_album_data:
+  postgres_recensioni_data:
+  postgres_connessioni_data:
+  postgres_recensioniseguite_data:
