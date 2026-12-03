@@ -181,7 +181,7 @@ services:
 
   album:
     build: ./album
-    image: TUO_USERNAME_DOCKERHUB/bettermusic-album:2026-12
+    image: asw10/bettermusic-album:2026-12
     environment:
       <<: [*spring-env, *db-env]
       # Il proprio database, raggiunto col nome del container Postgres (non localhost)
@@ -193,7 +193,7 @@ services:
 
   recensioni:
     build: ./recensioni
-    image: TUO_USERNAME_DOCKERHUB/bettermusic-recensioni:2026-12
+    image: asw10/bettermusic-recensioni:2026-12
     environment:
       <<: [*spring-env, *db-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-recensioni:5432/recensioni
@@ -207,7 +207,7 @@ services:
 
   connessioni:
     build: ./connessioni
-    image: TUO_USERNAME_DOCKERHUB/bettermusic-connessioni:2026-12
+    image: asw10/bettermusic-connessioni:2026-12
     environment:
       <<: [*spring-env, *db-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-connessioni:5432/connessioni
@@ -218,7 +218,7 @@ services:
 
   recensioni-seguite:
     build: ./recensioni-seguite
-    image: TUO_USERNAME_DOCKERHUB/bettermusic-recensioni-seguite:2026-12
+    image: asw10/bettermusic-recensioni-seguite:2026-12
     environment:
       <<: [*spring-env, *db-env]
       # Entrambe le istanze usano lo stesso database: le repliche locali (album, recensioni,
