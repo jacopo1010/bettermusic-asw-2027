@@ -139,7 +139,7 @@ docker compose -f docker-compose-app.yml up -d
 # arresto (-v azzera Kafka e database)
 docker compose -f docker-compose-app.yml down -v
 ```
-
+<!--
 ### Risultati attesi
 
 Recensioni seguite da Alice, Bob e Carlo, uguali in REST e in Kafka:
@@ -158,7 +158,7 @@ Recensioni seguite da Alice, Bob e Carlo, uguali in REST e in Kafka:
 | RollingStone, Kind of Blue | 6 | 3 | 5 |
 | Woody, The Wall | 5 | 2 | 5 |
 | di nuovo Woody, The Wall (404) | 5 | 2 | 5 |
-
+-->
 ## Limiti noti
 
 - **Doppia scrittura**: un servizio salva nel database e poi pubblica l'evento. Se la pubblicazione fallisce, l'evento si perde. La soluzione completa sarebbe il pattern Transactional Outbox.
