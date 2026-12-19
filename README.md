@@ -10,7 +10,7 @@ Componenti del gruppo che hanno contribuito allo sviluppo del progetto:
 
 - Jacopo Orrù, 590450
 - Sara Valletta, 589667
-- Matteo Saravo
+- Matteo Saravo, 589708
 
 ## Cosa abbiamo fatto
 
@@ -19,6 +19,21 @@ Componenti del gruppo che hanno contribuito allo sviluppo del progetto:
 - **Docker**: un'immagine per servizio, un unico Compose con Consul, Kafka, PostgreSQL, i servizi e il gateway, e due istanze di recensioni-seguite.
 - **PostgreSQL** (estensione): un database per servizio, ciascuno nel suo container.
 - **Docker Hub**: per distribuire le immagini senza doverle ricostruire, le abbiamo pubblicate in un repository condiviso: https://hub.docker.com/repositories/asw10
+
+## Servizi e API
+
+*BetterMusic* è un social network per recensioni di album musicali: gli utenti seguono artisti, recensori e generi, e vedono le recensioni di ciò che seguono.
+
+Tutto passa dal gateway su `http://localhost:8080`: il primo pezzo del percorso sceglie il servizio e viene tolto prima di inoltrare la richiesta (per esempio `GET /album/album/1` diventa `GET /album/1` sul servizio album).
+
+| Servizio | Prefisso sul gateway | Operazioni |
+| --- | --- | --- |
+| album | `/album` | `POST /album`, `GET /album`, `GET /album/{id}`, `GET /cercaalbum?titolo=…&artista=…`, `GET /cercaalbum/artista/{artista}`, `GET /cercaalbum/genere/{genere}` |
+| recensioni | `/recensioni` | `POST /recensioni`, `GET /recensioni`, `GET /recensioni/{id}`, `DELETE /recensioni/{id}` (nuova), `GET /cercarecensioni/album/{idAlbum}`, `GET /cercarecensioni/recensore/{recensore}` |
+| connessioni | `/connessioni` | `POST /connessioni`, `GET /connessioni`, `GET /connessioni/{utente}`, `GET /connessioni/{utente}/{ruolo}`, `DELETE /connessioni` |
+| recensioni-seguite | `/recensioni-seguite` | `GET /recensioniseguite/{utente}` |
+
+Una connessione è una terna utente-seguito-ruolo, con ruolo `ARTISTA`, `RECENSORE` oppure `GENERE`. Le operazioni che restituiscono più recensioni le danno in formato breve (sunto senza testo).
 
 ## Scelte progettuali
 
@@ -118,52 +133,38 @@ docker compose -f kafka/docker/docker-compose.yml down -v
 Prima va fermata la versione sull'host, che usa le stesse porte (8080 e 8500).
 
 ```bash
-# costruire le immagini
-./gradlew build
-docker compose -f docker-compose-app.yml build
-# oppure scaricarle da Docker Hub
+# costruire i jar e le immagini
+./build-bettermusic-docker.sh
+# oppure scaricare le immagini già pubblicate su Docker Hub
 docker compose -f docker-compose-app.yml pull
 
-# avvio, versione REST
-docker compose -f docker-compose-app.yml up -d
+# avvio (riparte sempre da database e topic vuoti)
+./start-bettermusic-docker.sh rest     # oppure kafka
 
-# avvio, versione Kafka
-ASW_RECENSIONISEGUITESERVICE_IMPLEMENTATION=RecensioniSeguiteServiceKafkaBasedImpl \
-ASW_RECENSIONISERVICE_IMPLEMENTATION=RecensioniServiceKafkaBasedImpl \
-docker compose -f docker-compose-app.yml up -d
-
-# prova
+# prova (prima aspettare che i servizi siano verdi su http://localhost:8500:
+# finché non si sono registrati su Consul il gateway risponde 503)
 ./do-init-bettermusic-db.sh
 ./run-sample-queries.sh
 
-# arresto (-v azzera Kafka e database)
-docker compose -f docker-compose-app.yml down -v
+# arresto (azzera anche Kafka e i database)
+./stop-bettermusic-docker.sh
 ```
-<!--
-### Risultati attesi
 
-Recensioni seguite da Alice, Bob e Carlo, uguali in REST e in Kafka:
+Test in Docker: gli stessi due test dell'host, con gli stessi conteggi. Ogni script riavvia da solo l'applicazione con database e topic vuoti, aspetta che su Consul ci siano le due istanze di recensioni-seguite e alla fine lascia l'applicazione attiva:
 
-| Test minimale | Alice | Bob | Carlo |
-| --- | --- | --- | --- |
-| dopo l'inizializzazione | 5 | 6 | 5 |
-| dopo `do-update-albums.sh` | 5 | 6 | 5 |
-| dopo `do-update-recensioni.sh` | 6 | 8 | 7 |
-| dopo `do-update-connessioni.sh` | 7 | 5 | 8 |
+```bash
+./run-test-minimale-docker.sh rest                    # oppure kafka
+./run-test-cancellazione-recensioni-docker.sh rest    # oppure kafka
+```
 
-| Test cancellazione (parte da 7, 5, 8) | Alice | Bob | Carlo |
-| --- | --- | --- | --- |
-| Woody, The Dark Side of the Moon | 6 | 4 | 7 |
-| OndaRock, Thriller | 6 | 4 | 6 |
-| RollingStone, Kind of Blue | 6 | 3 | 5 |
-| Woody, The Wall | 5 | 2 | 5 |
-| di nuovo Woody, The Wall (404) | 5 | 2 | 5 |
--->
+Per controllare che su Consul ci siano due istanze di recensioni-seguite:
+
+```bash
+curl -s "localhost:8500/v1/health/service/recensioni-seguite?passing" | jq length   # atteso: 2
+```
+
 ## Limiti noti
 
 - **Doppia scrittura**: un servizio salva nel database e poi pubblica l'evento. Se la pubblicazione fallisce, l'evento si perde. La soluzione completa sarebbe il pattern Transactional Outbox.
 - **Consistenza eventuale**: dopo una scrittura le repliche si aggiornano con qualche istante di ritardo. Per questo i test in modalità Kafka aspettano qualche secondo dopo ogni passo.
 - **Album non ancora replicato**: nella versione Kafka di recensioni, creare una recensione per un album che non è ancora arrivato nella replica dà errore 500. La versione REST si comporta allo stesso modo con un album inesistente.
-- **Test in Docker**: `run-test-*.sh` avviano l'applicazione sull'host. In Docker la verifica si fa con gli script `do-*` e `run-sample-queries.sh`.
-- **Kafka**: l'immagine `bitnamilegacy/kafka` funziona ma non riceve più aggiornamenti.
-- I nomi dei topic sono ripetuti come stringhe nei publisher e nei listener, invece di essere costanti condivise.

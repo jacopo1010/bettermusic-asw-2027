@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test minimale con Docker. Uso: ./run-test-docker.sh [rest|kafka]
+# Test minimale con Docker. Uso: ./run-test-minimale-docker.sh [rest|kafka]
 COMPOSE="docker compose -f docker-compose-app.yml"
 ATTESA=${ATTESA:-5}   # secondi per la propagazione degli eventi Kafka
 MODE=${1:-rest}
@@ -28,7 +28,15 @@ attendi album/album
 attendi recensioni/recensioni
 attendi connessioni/connessioni
 attendi recensioni-seguite/recensioniseguite/Alice
-attendi recensioni-seguite/recensioniseguite/Alice   # seconda istanza
+
+# entrambe le istanze di recensioni-seguite devono essere registrate e sane su Consul
+# (una richiesta in più al gateway non garantisce di raggiungere la seconda istanza)
+for i in $(seq 60); do
+  n=$(curl -s "localhost:8500/v1/health/service/recensioni-seguite?passing" | jq length)
+  if [ "$n" = "2" ]; then echo "recensioni-seguite: 2 istanze pronte"; break; fi
+  if [ "$i" = "60" ]; then echo "ERRORE: istanze sane di recensioni-seguite su Consul: $n (attese 2)"; exit 1; fi
+  sleep 2
+done
 
 if [ "$MODE" = "kafka" ]; then echo "Attesa consumer Kafka..."; sleep 15; fi
 
