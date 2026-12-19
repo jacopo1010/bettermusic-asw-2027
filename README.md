@@ -9,7 +9,7 @@ Il codice è nella cartella `BetterMusic/`. Tutti i comandi qui sotto si lancian
 Componenti del gruppo che hanno contribuito allo sviluppo del progetto:
 
 - Jacopo Orrù, 590450
-- Sara Valletta
+- Sara Valletta, 589667
 - Matteo Saravo
 
 ## Cosa abbiamo fatto
